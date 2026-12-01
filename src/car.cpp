@@ -259,21 +259,6 @@ unsigned collect(void* system, bool glow, Threshold out[32]) {
         uint16_t type;
         unsigned map_index;
         if (!peek(reinterpret_cast<void*>(at), &instance) || !peek(instance + 4, &type)) continue;
-        if (!glow) {   // TEMP: which light types the car has
-            static uint8_t* told = nullptr;
-            static unsigned counts[64];
-            if (told != car) {
-                if (at == begin) std::fill(std::begin(counts), std::end(counts), 0u);
-                if (type < 64) ++counts[type];
-                if (at + 8 >= end) {
-                    told = car;
-                    std::string list;
-                    for (unsigned i = 0; i < 64; ++i)
-                        if (counts[i]) list += " " + std::to_string(i) + "x" + std::to_string(counts[i]);
-                    logf("DBG the car's light types:%s", list.c_str());
-                }
-            }
-        }
         if ((type != 13 && type != 17) || !peek(instance + 0x50, &map_index)) continue;
         uint8_t* mapping = record(manager, 0x28, map_index, 24);
         unsigned index, preset;
