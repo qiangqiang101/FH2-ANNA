@@ -197,7 +197,8 @@ void set_headlights(void* car, bool on) {
 // its lights up, but each light preset has its own daylight threshold (two floats): many cars'
 // beams and glows only show in the dark. While the renderer uploads the lights (the beams
 // 0x10F6C40(system, graphics), the glows 0x10F6970, each called from one place, 0x1308390's), the
-// player's car's headlight (amount type 13) presets get a threshold of 0, put back after.
+// player's car's headlight presets (amount types 13, the headlights, and 17, the high beams, which
+// some cars' projectors are, as the Golf GTI's) get a threshold of 0, put back after.
 //
 // The car's renderer: car +0x4D38 -> +8 (vtable 0x2EC1450 or 0x2EC2B70); its context +0x10 ->
 // +0x380 the light manager, whose +8 (beams) or +0x18 (glows) is the system being uploaded; its
@@ -257,8 +258,23 @@ unsigned collect(void* system, bool glow, Threshold out[32]) {
         uint8_t* instance;
         uint16_t type;
         unsigned map_index;
-        if (!peek(reinterpret_cast<void*>(at), &instance) || !peek(instance + 4, &type) || type != 13 || !peek(instance + 0x50, &map_index))
-            continue;
+        if (!peek(reinterpret_cast<void*>(at), &instance) || !peek(instance + 4, &type)) continue;
+        if (!glow) {   // TEMP: which light types the car has
+            static uint8_t* told = nullptr;
+            static unsigned counts[64];
+            if (told != car) {
+                if (at == begin) std::fill(std::begin(counts), std::end(counts), 0u);
+                if (type < 64) ++counts[type];
+                if (at + 8 >= end) {
+                    told = car;
+                    std::string list;
+                    for (unsigned i = 0; i < 64; ++i)
+                        if (counts[i]) list += " " + std::to_string(i) + "x" + std::to_string(counts[i]);
+                    logf("DBG the car's light types:%s", list.c_str());
+                }
+            }
+        }
+        if ((type != 13 && type != 17) || !peek(instance + 0x50, &map_index)) continue;
         uint8_t* mapping = record(manager, 0x28, map_index, 24);
         unsigned index, preset;
         if (!mapping || !peek(mapping + (glow ? 4 : 0), &index)) continue;
