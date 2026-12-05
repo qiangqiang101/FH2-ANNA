@@ -204,6 +204,12 @@ struct Menu {
     std::string title;              // a list opened from another: the label it was chosen by; "" none
 } g_menu;
 std::atomic<bool> g_open{false};    // for the input update's thread
+// Blocked by other mods (fh2anna.h's set_blocked, version 7): while any one of them blocks ANNA, the HUD shows the
+// map without ANNA (mode_for), so ANNA's closed and asleep, its d-pad is the game's (read_pad), and voice is ignored.
+// Each mod blocks by its own name, so two can't undo each other.
+std::mutex g_block_mu;
+std::vector<std::string> g_blockers;   // guarded by g_block_mu
+std::atomic<bool> g_blocked{false};
 uint8_t* g_status = nullptr;        // the HUD's ANNA, for ANNA's own entries
 const char* g_awake = nullptr;      // awake while autodrive's on (not open): its row; null otherwise
 
@@ -418,6 +424,7 @@ bool awake_wanted(uint8_t* status) { return autodriving() && anna_shown(o_get_mo
 // The mode for what the game asked for: ANNA with the map; the cinematic camera's while it's on.
 int mode_for(int game) {
     if (cinematic_on()) return kModeCinematic;
+    if (g_blocked.load()) return game;   // blocked by another mod: the map alone, no ANNA
     return game == kModeMapOnly ? kModeAnna : game;
 }
 
@@ -853,7 +860,8 @@ void read_pad(uint8_t* input) {
     const uint16_t cinematic = cinematic_button();
     g_cinematic_held = cinematic && (*reinterpret_cast<uint16_t*>(input + INPUT_STATE + STATE_XINPUT) & cinematic);
     if (cinematic && autodriving() && (g_driving_input.load() || cinematic_on())) hide(input, cinematic);
-    if (!pad_is_annas(g_driving_input.load())) {   // a menu has the pad: ANNA leaves it alone, and closes
+    // a menu has the pad, or another mod blocks ANNA: ANNA leaves it alone, and closes
+    if (g_blocked.load() || !pad_is_annas(g_driving_input.load())) {
         if (g_open.load()) g_ask |= kAskClose;
         up_at = 0;
         return;
@@ -973,6 +981,10 @@ void voice_tick(uint8_t* status) {
     voice_set_awake(g_menu.open);
     std::string key;
     while (voice_take(key)) {
+        if (g_blocked.load()) {
+            if (key.rfind("voice:", 0) != 0) logf("voice: heard %s, but another mod blocks ANNA: not done", key.c_str());
+            continue;
+        }
         if (!game_driving_input()) {
             if (key.rfind("voice:", 0) != 0) logf("voice: heard %s, but a menu has the pad: not done", key.c_str());
             continue;
@@ -1138,7 +1150,22 @@ void api_hold_input(int held) {
     if (g_input_held.exchange(held != 0) != (held != 0)) logf(held ? "a mod holds the driving input: autodrive goes on" : "the driving input's given back");
 }
 uint16_t api_cinematic_button() { return autodriving() ? cinematic_button() : 0; }
-const FH2AnnaApi kApi = {sizeof(FH2AnnaApi), &api_is_open, &api_uses_key, &add_entry, &api_hold_input, &api_cinematic_button};
+void api_set_blocked(const char* who, int blocked) {
+    if (!who || !*who) return;
+    const std::string name(who, strnlen(who, 31));
+    bool changed = false;
+    {
+        std::scoped_lock lk{g_block_mu};
+        auto it = std::find(g_blockers.begin(), g_blockers.end(), name);
+        if (blocked && it == g_blockers.end()) g_blockers.push_back(name), changed = true;
+        if (!blocked && it != g_blockers.end()) g_blockers.erase(it), changed = true;
+        g_blocked = !g_blockers.empty();
+    }
+    if (changed) logf(blocked ? "ANNA blocked by %s" : "ANNA no longer blocked by %s", name.c_str());
+}
+int api_is_blocked() { return g_blocked.load() ? 1 : 0; }
+const FH2AnnaApi kApi = {sizeof(FH2AnnaApi), &api_is_open, &api_uses_key, &add_entry, &api_hold_input, &api_cinematic_button,
+                         &api_set_blocked, &api_is_blocked};
 
 DWORD WINAPI start(LPVOID) {
     g_base = static_cast<uint8_t*>(g_api->wait_for_code(0xFFFFFFFFu));
@@ -1274,7 +1301,7 @@ FH2MOD_EXPORT int fh2mod_init(const FH2ModApi* api) {
     cinematic_settings();
     hood_trunk_setting();
     add_own_entries();
-    api->publish_interface(g_mod, FH2ANNA_INTERFACE, 6, &kApi);
+    api->publish_interface(g_mod, FH2ANNA_INTERFACE, 7, &kApi);
     if (HANDLE t = CreateThread(nullptr, 0, start, nullptr, 0, nullptr)) CloseHandle(t);
     return 0;
 }

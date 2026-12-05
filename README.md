@@ -118,6 +118,8 @@ ANNA's own lists are `car`, `car.lights`, `car.doors`, `route` and `online`. An 
 
 A mod that takes the player's driving input for itself on purpose (a camera the sticks fly, with the car's controls switched off) can tell ANNA so with `hold_input(1)`, and `hold_input(0)` when it gives it back (interface version 5). Meanwhile Auto Drive keeps driving, in races too, instead of taking it for a menu or the pause.
 
+A mod with a mode of its own where ANNA would be in the way (an editor, a route being made) can block ANNA with `set_blocked("YourMod", 1)` and let it back with `set_blocked("YourMod", 0)` (interface version 7), as Nitro System's `NitroSystem.Control` does for its NOS. While blocked, ANNA's label under the minimap is hidden, its menu closes and doesn't open, the d-pad is the game's, and voice commands are ignored; Auto Drive and its cinematic camera carry on if they're on. ANNA stays blocked while any mod blocks it, so two mods can't undo each other, and `is_blocked()` says whether it is.
+
 ## Building
 
 You need CMake and either Visual Studio 2022 or [llvm-mingw](https://github.com/mstorsjo/llvm-mingw). The FH2 Mod Platform is a submodule:

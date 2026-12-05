@@ -4,7 +4,13 @@
  *
  * Look it up after wait_for_mods (mods start in name order); NULL without FH2 ANNA (or an older
  * one, for version 2). Ask for version 5 for hold_input, falling back to 4 without it; 6 for
- * cinematic_button.
+ * cinematic_button; 7 for set_blocked and is_blocked (keeping ANNA out of the way while a mode of
+ * yours is on, as NitroSystem's NitroSystem.Control does for its NOS):
+ *
+ *   const FH2AnnaApi* anna = (const FH2AnnaApi*)api->get_interface(FH2ANNA_INTERFACE, 7);
+ *   if (anna) anna->set_blocked("MyMod", 1);    // my mode on: no ANNA
+ *   ...
+ *   if (anna) anna->set_blocked("MyMod", 0);    // my mode off: ANNA back
  *
  * Adding to the menu (version 2):
  *
@@ -83,6 +89,16 @@ typedef struct FH2AnnaApi {
        holding that bit there, and can show its key in the prompt's picture of it: the control's
        resource "FH2ANNA_Icon_Cinematic". Any thread. */
     uint16_t (*cinematic_button)(void);
+    /* ---- version 7 ---- */
+    /* Block (1) or allow again (0) ANNA on behalf of `who` (your mod's name, up to 31 characters): for a mode of
+       your own where ANNA would be in the way (an editor, a route being made). ANNA stays blocked while at least
+       one mod blocks it, so two mods can't undo each other. While blocked: ANNA's label under the minimap is hidden
+       (the map shows alone), its menu closes and doesn't open, the d-pad is the game's (D-pad down doesn't open
+       ANNA), and voice commands are ignored. The autodrive and its cinematic camera carry on if they're on. Blocks
+       aren't saved: they're gone when the game closes. Any thread, any time. */
+    void (*set_blocked)(const char* who, int blocked);
+    /* 1 while any mod blocks ANNA, else 0. Any thread. */
+    int (*is_blocked)(void);
 } FH2AnnaApi;
 
 #endif
