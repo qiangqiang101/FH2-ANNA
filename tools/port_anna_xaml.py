@@ -11,7 +11,8 @@ starts at the minimap's edge. Only what FH2 doesn't have is changed:
   - FH3's "A_FZMaterialPresetAdditive" is a plain preset there (FH2's of that name is additive),
     and its HUD item glass is FH2's A_FZMaterialPresetGlass_Standard; its HUD text is 26 pt;
   - the controller-button controls (FH3's ANNA input commands) are FH2's d-pad pictures, and the
-    label is the d-pad and FH3's ANNA logo (no Kinect: no microphone, never "unavailable"); the
+    label is the d-pad and FH3's ANNA logo (no Kinect: no microphone; FH2's crossed ANNA icon
+    for the d-pad only while another mod blocks ANNA, display mode 5); the
     label's and the highlighted row's d-pad pictures are resources of their own, FH2ANNA_Icon_Open
     and FH2ANNA_Icon_Choose, for a keyboard mod (FH2Mouse) to show its keys in;
   - FH3's IsHighlighted is FH2's IsSelected (FH2 ANNA highlights with it); ElementToTrack isn't
@@ -56,9 +57,31 @@ DPAD_SELECT = ('<local:FZMaterial ImageSource="{StaticResource A_BitmapImage_Con
 
 LABEL = '''<StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                         <local:FZMaterial x:Name="ANNAMic" Width="0" Height="0" Visibility="Collapsed" />
-                        <local:FZMaterial ImageSource="{StaticResource FH2ANNA_Icon_Open}" Width="25" Height="25" Margin="0,0,6,0" Color="White" VerticalAlignment="Center" />
+                        <local:FZMaterial ImageSource="{StaticResource FH2ANNA_Icon_Open}" Width="25" Height="25" Margin="0,0,6,0" Color="White" VerticalAlignment="Center">
+                            <local:FZMaterial.Style>
+                                <Style TargetType="{x:Type local:FZMaterial}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AnnaDisplayMode}" Value="%(blocked)d">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </local:FZMaterial.Style>
+                        </local:FZMaterial>
+                        <local:FZMaterial ImageSource="/ForzaUI;component/Textures/Anthem/HUD/ANNA_Mic_Icon_Unavailable.png" Width="25" Height="25" Margin="0,0,6,0" Color="White" VerticalAlignment="Center">
+                            <local:FZMaterial.Style>
+                                <Style TargetType="{x:Type local:FZMaterial}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AnnaDisplayMode}" Value="%(blocked)d">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </local:FZMaterial.Style>
+                        </local:FZMaterial>
                         <local:FZMaterial ImageSource="/ForzaUI;component/Textures/Data_Bound/FH2ANNA/ANNA_Logo.png" Width="59" Height="18" VerticalAlignment="Center" />
-                    </StackPanel>'''
+                    </StackPanel>''' % {'blocked': 5}   # BLOCKED, below
 
 
 def sub(text, old, new, count=1):
@@ -260,6 +283,24 @@ def hide_when_cinematic(t, key):
                      '                    </DataTrigger>' % CINEMATIC) + t[at:]
 
 
+# Blocked by another mod (FH2 ANNA's display mode 5 then, src/fh2anna.cpp): the map and the label
+# as in mode 3 (the map with ANNA), the label's d-pad the crossed ANNA icon (LABEL).
+BLOCKED = 5
+
+
+def as_on_when_blocked(t):
+    """Each trigger for mode 3 fires for mode 5 too: blocked looks as ANNA on, but for the label."""
+    start = '<DataTrigger Binding="{Binding AnnaDisplayMode}" Value="3">'
+    out, at = '', 0
+    while (i := t.find(start, at)) >= 0:
+        end = t.index('</DataTrigger>', i) + len('</DataTrigger>')
+        trigger = t[i:end]
+        indent = t[t.rfind('\n', 0, i) + 1:i]
+        out += t[at:end] + '\n' + indent + trigger.replace('Value="3">', 'Value="%d">' % BLOCKED, 1)
+        at = end
+    return out + t[at:]
+
+
 def row_template():
     index = '{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource FindAncestor, AncestorType={x:Type ListBoxItem}}}'
     count = '{Binding DataContext.OptionsList.Count, RelativeSource={RelativeSource FindAncestor, AncestorType=UserControl}}'
@@ -403,6 +444,7 @@ def port(t):
     # (src/anna_xaml.cpp: its controls hide by it, and it has the letterbox)
     t = hide_when_cinematic(t, 'A_Style_FrameworkElement_HideIfMapOnly')
     t = hide_when_cinematic(t, 'A_Style_FrameworkElement_HideIfANNAOnly')
+    t = as_on_when_blocked(t)
     t = sub(t, '    x:Name="UserControl"\n', '    x:Name="UserControl"\n    Tag="{Binding AnnaDisplayMode}"\n')
     return t
 

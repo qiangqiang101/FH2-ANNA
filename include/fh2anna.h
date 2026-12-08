@@ -92,8 +92,8 @@ typedef struct FH2AnnaApi {
     /* ---- version 7 ---- */
     /* Block (1) or allow again (0) ANNA on behalf of `who` (your mod's name, up to 31 characters): for a mode of
        your own where ANNA would be in the way (an editor, a route being made). ANNA stays blocked while at least
-       one mod blocks it, so two mods can't undo each other. While blocked: ANNA's label under the minimap is hidden
-       (the map shows alone), its menu closes and doesn't open, the d-pad is the game's (D-pad down doesn't open
+       one mod blocks it, so two mods can't undo each other. While blocked: ANNA's label under the minimap shows
+       the crossed ANNA icon instead of D-pad down, its menu closes and doesn't open, the d-pad is the game's (D-pad down doesn't open
        ANNA), and voice commands are ignored. The autodrive and its cinematic camera carry on if they're on. Blocks
        aren't saved: they're gone when the game closes. Any thread, any time. */
     void (*set_blocked)(const char* who, int blocked);

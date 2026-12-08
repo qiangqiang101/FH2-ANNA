@@ -87,6 +87,9 @@ constexpr int kModeAnna               = 3;   // the map and ANNA (asleep until o
 // hides the HUD's controls and shows the letterbox then. The game itself only reads and sets the
 // mode in HUDAnnaComponent's update (0x74D7FD, 0x74D80F, both ours).
 constexpr int kModeCinematic          = 4;
+// Not the game's either: while another mod blocks ANNA (set_blocked). The control's XAML
+// (tools/port_anna_xaml.py) shows it as kModeAnna, but with the crossed ANNA icon in the label.
+constexpr int kModeBlocked            = 5;
 int g_game_mode                       = -1;   // the mode the game last asked for (the HUD's thread); -1 not yet
 constexpr DWORD kChosenMs             = 700;   // ANNA shows a choice this long, then closes
 constexpr DWORD kIdleMs               = 10000; // and closes by itself after this long untouched
@@ -205,7 +208,7 @@ struct Menu {
 } g_menu;
 std::atomic<bool> g_open{false};    // for the input update's thread
 // Blocked by other mods (fh2anna.h's set_blocked, version 7): while any one of them blocks ANNA, the HUD shows the
-// map without ANNA (mode_for), so ANNA's closed and asleep, its d-pad is the game's (read_pad), and voice is ignored.
+// map with ANNA's label crossed out (kModeBlocked, mode_for), so ANNA's closed and asleep, its d-pad is the game's (read_pad), and voice is ignored.
 // Each mod blocks by its own name, so two can't undo each other.
 std::mutex g_block_mu;
 std::vector<std::string> g_blockers;   // guarded by g_block_mu
@@ -424,8 +427,8 @@ bool awake_wanted(uint8_t* status) { return autodriving() && anna_shown(o_get_mo
 // The mode for what the game asked for: ANNA with the map; the cinematic camera's while it's on.
 int mode_for(int game) {
     if (cinematic_on()) return kModeCinematic;
-    if (g_blocked.load()) return game;   // blocked by another mod: the map alone, no ANNA
-    return game == kModeMapOnly ? kModeAnna : game;
+    if (game != kModeMapOnly) return game;
+    return g_blocked.load() ? kModeBlocked : kModeAnna;   // blocked by another mod: the label crossed, no ANNA
 }
 
 // The cinematic camera's prompt, one for each button (cinematic_button_index's order): the XAML
@@ -1072,7 +1075,7 @@ void tick(uint8_t* status) {
     // The update only sets the mode when it differs from the Options/Map setting (2 on PC), so the
     // first time it's set here, and as the cinematic camera starts and ends; the update's own sets
     // are kept at it (d_set_mode).
-    if (const int now = o_get_mode(status); g_game_mode < 0 && now != kModeCinematic) g_game_mode = now;
+    if (const int now = o_get_mode(status); g_game_mode < 0 && now != kModeCinematic && now != kModeBlocked) g_game_mode = now;
     if (g_game_mode >= 0 && mode_for(g_game_mode) != o_get_mode(status)) {
         const int to = mode_for(g_game_mode);
         if (to == kModeCinematic || o_get_mode(status) == kModeCinematic) logf("the HUD: %s", to == kModeCinematic ? "the cinematic camera's (letterbox)" : "back");

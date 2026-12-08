@@ -1144,6 +1144,9 @@
                     <DataTrigger Binding="{Binding AnnaDisplayMode}" Value="3">
                         <Setter Property="Visibility" Value="Visible" />
                     </DataTrigger>
+                    <DataTrigger Binding="{Binding AnnaDisplayMode}" Value="5">
+                        <Setter Property="Visibility" Value="Visible" />
+                    </DataTrigger>
                 </Style.Triggers>
             </Style>
 
@@ -1167,6 +1170,21 @@
                             </Setter.Value>
                         </Setter>
                     </DataTrigger>
+                    <DataTrigger Binding="{Binding AnnaDisplayMode}" Value="5">
+                        <Setter Property="HorizontalAlignment" Value="Left"/>
+                        <Setter Property="VerticalAlignment" Value="Bottom"/>
+                        <Setter Property="Margin" Value="-4,7,0,-12"/>
+                        <Setter Property="Width" Value="430"/>
+                        <Setter Property="OpacityMask">
+                            <Setter.Value>
+                                <RadialGradientBrush GradientOrigin="0.259,0.5" Center="0.259,0.5" RadiusX="0.267" RadiusY="0.517">
+                                    <GradientStop Color="#00000000" Offset="0"/>
+                                    <GradientStop Color="#00000000" Offset="0.99"/>
+                                    <GradientStop Color="#FF000000" Offset="1"/>
+                                </RadialGradientBrush>
+                            </Setter.Value>
+                        </Setter>
+                    </DataTrigger>
                 </Style.Triggers>
             </Style>
 
@@ -1175,6 +1193,11 @@
                 <Setter Property="HorizontalAlignment" Value="Left"/>
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding AnnaDisplayMode}" Value="3">
+                        <Setter Property="Width" Value="430"/>
+                        <Setter Property="Margin" Value="150,0,0,0"/>
+                        <Setter Property="VerticalAlignment" Value="Center"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding AnnaDisplayMode}" Value="5">
                         <Setter Property="Width" Value="430"/>
                         <Setter Property="Margin" Value="150,0,0,0"/>
                         <Setter Property="VerticalAlignment" Value="Center"/>
@@ -1333,7 +1356,29 @@
                 <Viewbox Width="142" Height="30" Stretch="Uniform" StretchDirection="DownOnly">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                         <local:FZMaterial x:Name="ANNAMic" Width="0" Height="0" Visibility="Collapsed" />
-                        <local:FZMaterial ImageSource="{StaticResource FH2ANNA_Icon_Open}" Width="25" Height="25" Margin="0,0,6,0" Color="White" VerticalAlignment="Center" />
+                        <local:FZMaterial ImageSource="{StaticResource FH2ANNA_Icon_Open}" Width="25" Height="25" Margin="0,0,6,0" Color="White" VerticalAlignment="Center">
+                            <local:FZMaterial.Style>
+                                <Style TargetType="{x:Type local:FZMaterial}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AnnaDisplayMode}" Value="5">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </local:FZMaterial.Style>
+                        </local:FZMaterial>
+                        <local:FZMaterial ImageSource="/ForzaUI;component/Textures/Anthem/HUD/ANNA_Mic_Icon_Unavailable.png" Width="25" Height="25" Margin="0,0,6,0" Color="White" VerticalAlignment="Center">
+                            <local:FZMaterial.Style>
+                                <Style TargetType="{x:Type local:FZMaterial}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AnnaDisplayMode}" Value="5">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </local:FZMaterial.Style>
+                        </local:FZMaterial>
                         <local:FZMaterial ImageSource="/ForzaUI;component/Textures/Data_Bound/FH2ANNA/ANNA_Logo.png" Width="59" Height="18" VerticalAlignment="Center" />
                     </StackPanel>
                 </Viewbox>
