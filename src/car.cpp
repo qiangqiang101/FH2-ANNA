@@ -142,7 +142,7 @@ bool collect_events_guarded(uint8_t* head, std::string& out) {
 
 void* player_car_raw() {
     __try {
-        void* manager = *reinterpret_cast<void**>(g_base + RVA_PLAYER_MANAGER);
+        void* manager = *reinterpret_cast<void**>(at(RVA_PLAYER_MANAGER));
         if (!manager) return nullptr;
         void* player = game<PlayerFn>(RVA_LOCAL_PLAYER)(manager, 0);
         if (!player) return nullptr;
@@ -152,7 +152,7 @@ void* player_car_raw() {
         void** vt = *reinterpret_cast<void***>(car);
         // Ours for this frame: the game keeps its own reference.
         reinterpret_cast<ReleaseFn>(vt[3])(car);
-        return vt == reinterpret_cast<void**>(g_base + RVA_CAR_VTABLE) ? car : nullptr;
+        return vt == reinterpret_cast<void**>(at(RVA_CAR_VTABLE)) ? car : nullptr;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return nullptr;
     }
@@ -248,7 +248,7 @@ unsigned collect(void* system, bool glow, Threshold out[32]) {
     void* vt;
     uint8_t *context, *manager, *backing, *asset;
     uintptr_t begin, end;
-    if (!car || !peek(car, &vt) || (vt != g_base + RVA_RENDERER_VT_A && vt != g_base + RVA_RENDERER_VT_B) ||
+    if (!car || !peek(car, &vt) || (vt != at(RVA_RENDERER_VT_A) && vt != at(RVA_RENDERER_VT_B)) ||
         !peek(car + 0x10, &context) || !peek(context + 0x380, &manager) || !peek(manager + (glow ? 0x18 : 8), &backing) ||
         backing != system || !peek(car + 0x1278, &asset) || !peek(asset + 0x4BE0, &begin) || !peek(asset + 0x4BE8, &end) || !begin ||
         end < begin || (end - begin) % 8 || (end - begin) / 8 > 512)
@@ -311,7 +311,7 @@ void* renderer_of(void* car) {
     __try {
         void *proxy = nullptr, *actual = nullptr, *vt = nullptr;
         if (car && peek(static_cast<uint8_t*>(car) + 0x4D38, &proxy) && peek(static_cast<uint8_t*>(proxy) + 8, &actual) && peek(actual, &vt) &&
-            (vt == g_base + RVA_RENDERER_VT_A || vt == g_base + RVA_RENDERER_VT_B))
+            (vt == at(RVA_RENDERER_VT_A) || vt == at(RVA_RENDERER_VT_B)))
             return actual;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -374,7 +374,7 @@ constexpr float kOutsideHalf       = 20.f;   // s
 
 float zone_light() {   // -1 if it can't be read
     float v;
-    if (!peek(g_base + RVA_ZONE_LIGHT, &v) || !std::isfinite(v) || v < 0.f || v > 1000.f) return -1.f;
+    if (!peek(at(RVA_ZONE_LIGHT), &v) || !std::isfinite(v) || v < 0.f || v > 1000.f) return -1.f;
     return v;
 }
 
@@ -500,9 +500,9 @@ void set_part(void* car, Part p, bool open) {
 }
 
 bool hook_headlight_beams() {
-    FH2Hook* a = g_api->hook_function(g_mod, "ANNA: the headlights' beams (daylight)", g_base + RVA_UPLOAD_BEAMS,
+    FH2Hook* a = g_api->hook_function(g_mod, "ANNA: the headlights' beams (daylight)", at(RVA_UPLOAD_BEAMS),
                                       reinterpret_cast<void*>(&d_upload_beams), reinterpret_cast<void**>(&o_upload_beams));
-    FH2Hook* b = a ? g_api->hook_function(g_mod, "ANNA: the headlights' glows (daylight)", g_base + RVA_UPLOAD_GLOWS,
+    FH2Hook* b = a ? g_api->hook_function(g_mod, "ANNA: the headlights' glows (daylight)", at(RVA_UPLOAD_GLOWS),
                                           reinterpret_cast<void*>(&d_upload_glows), reinterpret_cast<void**>(&o_upload_glows))
                    : nullptr;
     if (!a || !b) return false;
@@ -512,9 +512,9 @@ bool hook_headlight_beams() {
 }
 
 bool hook_headlight_reads() {
-    FH2Hook* a = g_api->hook_function(g_mod, "ANNA: the headlights' state (read)", g_base + RVA_READ_LIGHTS,
+    FH2Hook* a = g_api->hook_function(g_mod, "ANNA: the headlights' state (read)", at(RVA_READ_LIGHTS),
                                       reinterpret_cast<void*>(&d_read_lights), reinterpret_cast<void**>(&o_read_lights));
-    FH2Hook* b = a ? g_api->hook_function(g_mod, "ANNA: the headlights' state (animation)", g_base + RVA_ANIM_LIGHTS,
+    FH2Hook* b = a ? g_api->hook_function(g_mod, "ANNA: the headlights' state (animation)", at(RVA_ANIM_LIGHTS),
                                           reinterpret_cast<void*>(&d_anim_lights), reinterpret_cast<void**>(&o_anim_lights))
                    : nullptr;
     if (!a || !b) return false;
@@ -537,10 +537,10 @@ float speed_raw(void* car) {
         auto* target = static_cast<uint8_t*>(car) + 0x20;
         void *vt, *body, *body_vt;
         uintptr_t getter;
-        if (!peek(target, &vt) || vt != g_base + RVA_TARGET_VT || !peek(static_cast<uint8_t*>(vt) + 0x10, &getter) ||
-            getter != reinterpret_cast<uintptr_t>(g_base + RVA_GET_VELOCITY) || !peek(target + 0x4BE8, &body) || !peek(body, &body_vt) ||
+        if (!peek(target, &vt) || vt != at(RVA_TARGET_VT) || !peek(static_cast<uint8_t*>(vt) + 0x10, &getter) ||
+            getter != reinterpret_cast<uintptr_t>(at(RVA_GET_VELOCITY)) || !peek(target + 0x4BE8, &body) || !peek(body, &body_vt) ||
             !peek(static_cast<uint8_t*>(body_vt) + 0x288, &getter) || getter < reinterpret_cast<uintptr_t>(g_base) + 0x1000 ||
-            getter >= reinterpret_cast<uintptr_t>(g_base) + 0x1DCC000)
+            getter >= reinterpret_cast<uintptr_t>(g_base) + code_end())
             return -1;
         alignas(16) float v[4] = {};
         game<VelocityFn>(RVA_GET_VELOCITY)(target, v);
