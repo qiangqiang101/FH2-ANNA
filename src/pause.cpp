@@ -87,7 +87,7 @@ int send_matchmaking(int session) {
         else game<FreeArgFn>(RVA_MM_FREEROAM)(argument, is_public, 0);
         void* data[2] = {};
         game<DataFn>(RVA_EVENT_DATA)(data, argument);
-        game<SendFn>(RVA_SEND_EVENT)(world.obj, g_base + RVA_MM_EVENT, data);
+        game<SendFn>(RVA_SEND_EVENT)(world.obj, at(RVA_MM_EVENT), data);
         if (data[1]) reinterpret_cast<RelFn>((*reinterpret_cast<void***>(data[1]))[3])(data[1]);
         release_ref(world);
         return 0;
@@ -166,8 +166,8 @@ uintptr_t d_page_update(void* page) {
 }
 
 bool hook(const char* name, uintptr_t rva, const uint8_t* expect, std::size_t n, void* detour, void** original) {
-    if (std::memcmp(g_base + rva, expect, n)) return false;
-    FH2Hook* h = g_api->hook_function(g_mod, name, g_base + rva, detour, original);
+    if (!code_as_expected(rva, expect, n)) return false;
+    FH2Hook* h = g_api->hook_function(g_mod, name, at(rva), detour, original);
     return h && g_api->enable_hooks(g_mod, h);
 }
 
@@ -182,11 +182,14 @@ bool hook_pause() {
     static const uint8_t road_arg[]    = {0xB8, 0x01, 0x00, 0x00, 0x00, 0x41, 0xBA, 0x04, 0x00, 0x00, 0x00};
     static const uint8_t free_arg[]    = {0xB8, 0x02, 0x00, 0x00, 0x00, 0x41, 0xB9, 0x05, 0x00, 0x00, 0x00};
     static const uint8_t send[]        = {0xE9};   // a jump to the entity's event queue
-    if (std::memcmp(g_base + RVA_TRANSITION, fire, sizeof fire)) return false;
+    // Fast & Furious's pause menu has no Tune Car tile and no public online ones (its matchmaking flow isn't FH2's):
+    // there, Tune Car and the online sessions stay off.
+    if (g_ff) return false;
+    if (!code_as_expected(RVA_TRANSITION, fire, sizeof fire)) return false;
     for (int i = 0; i < 1; ++i)
-        if (std::memcmp(g_base + RVA_TILE[i], tiles[i], sizeof tiles[i])) return false;
-    if (std::memcmp(g_base + RVA_MM_ROADTRIP, road_arg, sizeof road_arg) || std::memcmp(g_base + RVA_MM_FREEROAM, free_arg, sizeof free_arg) ||
-        std::memcmp(g_base + RVA_SEND_EVENT, send, sizeof send))
+        if (!code_as_expected(RVA_TILE[i], tiles[i], sizeof tiles[i])) return false;
+    if (!code_as_expected(RVA_MM_ROADTRIP, road_arg, sizeof road_arg) || !code_as_expected(RVA_MM_FREEROAM, free_arg, sizeof free_arg) ||
+        !code_as_expected(RVA_SEND_EVENT, send, sizeof send))
         return false;
     return hook("ANNA: the pause flow (waiting for Start)", RVA_WAIT_UPDATE, wait_update, sizeof wait_update,
                 reinterpret_cast<void*>(&d_wait_update), reinterpret_cast<void**>(&o_wait_update)) &&

@@ -27,6 +27,7 @@
 #include "cinematic.h"
 #include "lang.h"
 #include "pause.h"
+#include "press_prompt.h"
 #include "voice.h"
 #include "common.h"
 #include "fh2anna.h"
@@ -424,6 +425,10 @@ DWORD g_driving_since        = 0;
 bool anna_shown(int mode) { return mode == kModeAnna || mode == kModeCinematic; }
 bool awake_wanted(uint8_t* status) { return autodriving() && anna_shown(o_get_mode(status)); }
 
+// The game's mode as FH2's: Fast & Furious's HUD (its HUDAnnaComponent update, 0x785FD0 there) has no ANNA mode and
+// sets Options/Map's value as it is, 1 for the map on, where FH2 sets 2 (kModeMapOnly) for that.
+int fh2_mode(int game) { return g_ff && game == 1 ? kModeMapOnly : game; }
+
 // The mode for what the game asked for: ANNA with the map; the cinematic camera's while it's on.
 int mode_for(int game) {
     if (cinematic_on()) return kModeCinematic;
@@ -439,6 +444,7 @@ const char* const kHintCinematics[] = {kHintCinematic, "FH2ANNA_HINT_CINEMATIC_R
                                        "FH2ANNA_HINT_CINEMATIC_View", "FH2ANNA_HINT_CINEMATIC_L3", "FH2ANNA_HINT_CINEMATIC_R3"};
 
 const char* awake_row() {
+    if (press_prompts_on()) return kAwake;   // they show on the game's own prompt (press_prompt.cpp)
     const DWORD t = GetTickCount() - g_driving_since;
     const int button = cinematic_button_index();
     if (button < 0 || button >= static_cast<int>(std::size(kHintCinematics))) return t < kHintMs ? kHintAnna : kAwake;   // no cinematic camera
@@ -634,7 +640,7 @@ std::atomic<bool> g_voice{false};
 std::atomic<bool> g_ready{false};   // ANNA works (its hooks are in)
 int matchmaking_shown(void*, const char*) { return g_matchmaking.load() && pause_available(); }
 
-std::wstring g_ini;   // fh2-mods\FH2ANNA.ini
+std::wstring g_ini;   // fh2-mods\FH2ANNA.ini (fh2ff-mods in Fast & Furious)
 
 void hood_trunk_changed(void*, const char*, int value) {
     g_hide_hood_trunk = value != 0;
@@ -650,7 +656,7 @@ void close_moving_changed(void*, const char*, int value) {
 }
 
 void hood_trunk_setting() {
-    g_ini             = std::wstring(g_api->azimuth_dir) + L"\\fh2-mods\\FH2ANNA.ini";
+    g_ini             = ini_path();
     g_hide_hood_trunk = GetPrivateProfileIntW(L"Doors", L"HideHoodTrunk", 0, g_ini.c_str()) != 0;
     if (g_api->api_version < 4) return;
     FH2Setting s{};
@@ -722,7 +728,9 @@ void add_own_entries() {
     add("route", nullptr, "Set Route To Nearest");
     add("route.race", "route", "Race", choose_route, nullptr, nullptr, reinterpret_cast<void*>(Route::Race), route_enabled);
     add("route.bucketlist", "route", "Bucket List", choose_route, nullptr, nullptr, reinterpret_cast<void*>(Route::BucketList), route_enabled);
-    add("route.festival", "route", "Festival", choose_route, nullptr, nullptr, reinterpret_cast<void*>(Route::Festival), route_enabled);
+    // Fast & Furious has no festivals: its nearest garage instead
+    if (g_ff) add("route.garage", "route", "Garage", choose_route, nullptr, nullptr, reinterpret_cast<void*>(Route::Garage), route_enabled);
+    else add("route.festival", "route", "Festival", choose_route, nullptr, nullptr, reinterpret_cast<void*>(Route::Festival), route_enabled);
     add("route.barnfind", "route", "Barn Find", choose_route, nullptr, nullptr, reinterpret_cast<void*>(Route::BarnFind), route_enabled);
     add("route.bonusboard", "route", "Bonus Board", choose_route, nullptr, nullptr, reinterpret_cast<void*>(Route::BonusBoard), route_enabled);
     add("online", nullptr, "Start Matchmaking for", nullptr, matchmaking_shown);
@@ -743,7 +751,8 @@ void add_own_entries() {
 // angle, length, x, y}) and XInput's wButtons as read at +0x50 (what Extra Options reads).
 constexpr uintptr_t RVA_INPUT_UPDATE = 0x1075490;
 constexpr uintptr_t RVA_INPUTS       = 0x365D7C8;
-constexpr uintptr_t INPUTS_CURRENT   = 0xAB28;
+// The current player's input: +0xAB28 in FH2, +0xB8A8 in Fast & Furious (each player's input is bigger there).
+uintptr_t inputs_current() { return ff<uintptr_t>(0xAB28, 0xB8A8); }
 constexpr uintptr_t INPUT_STATE      = 0x70;
 constexpr uintptr_t INPUT_LAST_STATE = 0x128;
 constexpr uintptr_t STATE_BUTTONS    = 0x8;
@@ -815,7 +824,7 @@ std::atomic<DWORD> g_hud_seen{0};
 // The focused element is the HUD's window (or the telemetry, shown while driving); true if that can't be told.
 bool hud_has_focus() {
     static const uint8_t expect[] = {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x37, 0x8E, 0xFB, 0xFF, 0x48, 0x8B, 0x88};
-    static const bool ok          = !std::memcmp(g_base + RVA_FOCUSED_ELEMENT, expect, sizeof expect);
+    static const bool ok          = code_as_expected(RVA_FOCUSED_ELEMENT, expect, sizeof expect);
     if (!ok) return true;
     void** iface = game<void** (*)()>(RVA_FOCUSED_ELEMENT)();
     if (!iface) return true;
@@ -823,7 +832,7 @@ bool hud_has_focus() {
     if (!obj) return true;
     auto* vt  = *reinterpret_cast<uint8_t**>(obj);
     auto* col = *reinterpret_cast<uint8_t**>(vt - 8);   // the RTTI complete object locator
-    if (col < g_base || col >= g_base + 0x3A18000) return true;
+    if (col < g_base || col >= g_base + image_size()) return true;
     const char* name = reinterpret_cast<const char*>(g_base + *reinterpret_cast<uint32_t*>(col + 12) + 0x10);
     return !std::strcmp(name, ".?AVUIWindow@@") || !std::strcmp(name, ".?AVTelemetry@@");
 }
@@ -918,8 +927,8 @@ bool read_pad_guarded(uint8_t* input) {
 uintptr_t d_input_update(void* inputs, float dt) {
     const uintptr_t r = o_input_update(inputs, dt);
     static bool failed = false;
-    uint8_t* all       = *reinterpret_cast<uint8_t**>(g_base + RVA_INPUTS);
-    uint8_t* input     = all ? *reinterpret_cast<uint8_t**>(all + INPUTS_CURRENT) : nullptr;
+    uint8_t* all       = *reinterpret_cast<uint8_t**>(at(RVA_INPUTS));
+    uint8_t* input     = all ? *reinterpret_cast<uint8_t**>(all + inputs_current()) : nullptr;
     if (!failed && input && !read_pad_guarded(input)) failed = true, logf("crashed reading the pad; the d-pad doesn't work ANNA");
     pause_tick();
     return r;
@@ -1075,7 +1084,7 @@ void tick(uint8_t* status) {
     // The update only sets the mode when it differs from the Options/Map setting (2 on PC), so the
     // first time it's set here, and as the cinematic camera starts and ends; the update's own sets
     // are kept at it (d_set_mode).
-    if (const int now = o_get_mode(status); g_game_mode < 0 && now != kModeCinematic && now != kModeBlocked) g_game_mode = now;
+    if (const int now = o_get_mode(status); g_game_mode < 0 && now != kModeCinematic && now != kModeBlocked) g_game_mode = fh2_mode(now);
     if (g_game_mode >= 0 && mode_for(g_game_mode) != o_get_mode(status)) {
         const int to = mode_for(g_game_mode);
         if (to == kModeCinematic || o_get_mode(status) == kModeCinematic) logf("the HUD: %s", to == kModeCinematic ? "the cinematic camera's (letterbox)" : "back");
@@ -1139,8 +1148,8 @@ int d_get_mode(uint8_t* status) {
 // With the minimap on, ANNA's label shows under it as in FH3, its list only while open. The map
 // off is off. While the cinematic camera's on, the HUD is its (kModeCinematic).
 void d_set_mode(uint8_t* status, int mode) {
-    g_game_mode = mode;
-    mode        = mode_for(mode);
+    g_game_mode = fh2_mode(mode);
+    mode        = mode_for(g_game_mode);
     if (mode == o_get_mode(status)) return;
     o_set_mode(status, mode);
 }
@@ -1179,11 +1188,12 @@ DWORD WINAPI start(LPVOID) {
     if (!hook_routes()) logf("the navigation module isn't as expected: no routes");
     if (!hook_pause()) logf("the pause menu's code isn't as expected: no Tune Car or matchmaking");
     if (!hook_drive()) logf("some of the car's code isn't as expected: indicators or autodrive may not work");
+    if (!hook_press_prompt()) logf("the HUD's press prompt isn't as expected: autodrive's prompts show in ANNA's row");
     if (!hook_headlight_reads()) logf("the game's headlight reads aren't as expected: Extra Options' headlight key may hold ANNA's off");
     if (!hook_headlight_beams()) logf("the lights' upload isn't as expected: headlights on may only show in the dark");
-    FH2Hook* a = g_api->hook_call(g_mod, "ANNA: display mode (read)", g_base + RVA_GET_MODE_CALL,
+    FH2Hook* a = g_api->hook_call(g_mod, "ANNA: display mode (read)", at(RVA_GET_MODE_CALL),
                                   reinterpret_cast<void*>(&d_get_mode), reinterpret_cast<void**>(&o_get_mode));
-    FH2Hook* b = g_api->hook_call(g_mod, "ANNA: display mode (set)", g_base + RVA_SET_MODE_CALL,
+    FH2Hook* b = g_api->hook_call(g_mod, "ANNA: display mode (set)", at(RVA_SET_MODE_CALL),
                                   reinterpret_cast<void*>(&d_set_mode), reinterpret_cast<void**>(&o_set_mode));
     if (!a || !b) {
         logf("the HUD's ANNA code isn't as expected; off");
@@ -1191,7 +1201,7 @@ DWORD WINAPI start(LPVOID) {
     }
     g_api->enable_hooks(g_mod, a);
     g_api->enable_hooks(g_mod, b);
-    if (FH2Hook* p = g_api->hook_function(g_mod, "ANNA: the pad", g_base + RVA_INPUT_UPDATE, reinterpret_cast<void*>(&d_input_update),
+    if (FH2Hook* p = g_api->hook_function(g_mod, "ANNA: the pad", at(RVA_INPUT_UPDATE), reinterpret_cast<void*>(&d_input_update),
                                           reinterpret_cast<void**>(&o_input_update)))
         g_api->enable_hooks(g_mod, p), g_pad_hook = p;
     else {
@@ -1206,6 +1216,10 @@ DWORD WINAPI start(LPVOID) {
 }
 
 } // namespace
+
+// For press_prompt.cpp.
+DWORD autodrive_since() { return g_driving_since; }
+bool anna_open() { return g_open.load(); }
 
 bool game_driving_input() { return g_driving_input.load(); }
 bool input_held() { return g_input_held.load(); }
@@ -1286,6 +1300,11 @@ using namespace fh2anna;
 FH2MOD_EXPORT int fh2mod_init(const FH2ModApi* api) {
     if (api->api_version < 3) return 1;
     g_api = api;
+#ifdef FH2MOD_GAME_FF
+    // Which game (API 13). Asking also tells the platform ANNA knows: in Fast & Furious it refuses the hooks of a mod
+    // that never asked, as one made for FH2's addresses.
+    g_ff = api->api_version >= 13 && api->game() == FH2MOD_GAME_FF;
+#endif
     FH2ModInfo info{};
     info.size             = sizeof info;
     info.name             = "FH2 ANNA";
@@ -1300,7 +1319,7 @@ FH2MOD_EXPORT int fh2mod_init(const FH2ModApi* api) {
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                        reinterpret_cast<LPCWSTR>(&fh2mod_init), &self);
     write_textures(self);
-    lang_init(std::wstring(api->azimuth_dir) + L"\\fh2-mods\\FH2ANNA.ini");
+    lang_init(ini_path());
     cinematic_settings();
     hood_trunk_setting();
     add_own_entries();

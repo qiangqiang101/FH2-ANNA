@@ -62,7 +62,8 @@ constexpr uintptr_t RVA_EVENT_CONTEXT   = 0x2129A0;   // (holder, shared* out)
 constexpr uintptr_t RVA_CONTEXT_HOLDER  = 0x34C0F40;
 constexpr uintptr_t RVA_GET_ANALOG      = 0x106F040;  // float (input, context, control)
 constexpr uintptr_t RVA_INPUTS          = 0x365D7C8;
-constexpr uintptr_t INPUTS_CURRENT      = 0xAB28;
+// The current player's input: +0xAB28 in FH2, +0xB8A8 in Fast & Furious (each player's input is bigger there).
+uintptr_t inputs_current() { return ff<uintptr_t>(0xAB28, 0xB8A8); }
 constexpr uintptr_t RVA_PRESENTATIONS   = 0x354F4F8;
 constexpr uintptr_t RVA_PRESENTATION    = 0xF9AE70;   // (manager, shared* out)
 constexpr uintptr_t RVA_ROUTE_BINDINGS_VTABLE = 0x2F5D850;
@@ -93,8 +94,8 @@ std::atomic<void*> g_local_car{nullptr};
 
 // ---- the player's inputs --------------------------------------------------------------------
 float analog(int control) {
-    uint8_t* all = *reinterpret_cast<uint8_t**>(g_base + RVA_INPUTS);
-    void* input  = all ? *reinterpret_cast<void**>(all + INPUTS_CURRENT) : nullptr;
+    uint8_t* all = *reinterpret_cast<uint8_t**>(at(RVA_INPUTS));
+    void* input  = all ? *reinterpret_cast<void**>(all + inputs_current()) : nullptr;
     return input ? game<AnalogFn>(RVA_GET_ANALOG)(input, 0, control) : 0.f;
 }
 float steering() { return analog(2); }
@@ -202,11 +203,11 @@ bool free_roam(const char** why = nullptr) {
         if (why) *why = w;
         return false;
     };
-    uint8_t* mgr = *reinterpret_cast<uint8_t**>(g_base + RVA_PLAYER_MANAGER);
+    uint8_t* mgr = *reinterpret_cast<uint8_t**>(at(RVA_PLAYER_MANAGER));
     uint8_t* sim = mgr ? *reinterpret_cast<uint8_t**>(mgr + 0x48) : nullptr;
     if (!sim) return no("no simulation");
     if (sim[0x28]) return no("paused");
-    void* holder = *reinterpret_cast<void**>(g_base + RVA_CONTEXT_HOLDER);
+    void* holder = *reinterpret_cast<void**>(at(RVA_CONTEXT_HOLDER));
     if (!holder) return no("no event context");
     Shared sh{};
     game<ContextFn>(RVA_EVENT_CONTEXT)(holder, reinterpret_cast<void**>(&sh));
@@ -217,7 +218,7 @@ bool free_roam(const char** why = nullptr) {
 
 // The game's presentation of what's on (-1: unknown).
 int presentation_mode() {
-    uint8_t* services = *reinterpret_cast<uint8_t**>(g_base + RVA_PRESENTATIONS);
+    uint8_t* services = *reinterpret_cast<uint8_t**>(at(RVA_PRESENTATIONS));
     uint8_t* manager  = services ? *reinterpret_cast<uint8_t**>(services + 0x50) : nullptr;
     if (!manager || !*reinterpret_cast<void**>(manager + 8)) return -1;
     Shared sh{};
@@ -230,7 +231,7 @@ int presentation_mode() {
 // A route the game set for the car (an event's, a race's), or null.
 void* event_route(uint8_t* car, bool roam) {
     uint8_t* bindings = *reinterpret_cast<uint8_t**>(car + CAR_ROUTE_BINDINGS);
-    if (!bindings || *reinterpret_cast<uint8_t**>(bindings) != g_base + RVA_ROUTE_BINDINGS_VTABLE) return nullptr;
+    if (!bindings || *reinterpret_cast<uint8_t**>(bindings) != at(RVA_ROUTE_BINDINGS_VTABLE)) return nullptr;
     static const uintptr_t kOffsets[] = {0x10, 0x88, 0x60};   // Event; in events, a road trip's too
     for (size_t i = 0; i < (roam ? 1u : 3u); ++i) {
         void** property = *reinterpret_cast<void***>(bindings + kOffsets[i]);
@@ -293,8 +294,8 @@ float d_get_digital(void* input, int context, int control) { return braking(o_ge
 float d_get_analog(void* input, int context, int control) { return braking(o_get_analog(input, context, control), context, control); }
 
 float player_analog(int control) {   // the player's own, past our brake
-    uint8_t* all = *reinterpret_cast<uint8_t**>(g_base + RVA_INPUTS);
-    void* input  = all ? *reinterpret_cast<void**>(all + INPUTS_CURRENT) : nullptr;
+    uint8_t* all = *reinterpret_cast<uint8_t**>(at(RVA_INPUTS));
+    void* input  = all ? *reinterpret_cast<void**>(all + inputs_current()) : nullptr;
     AnalogFn read = o_get_analog ? o_get_analog : game<AnalogFn>(RVA_GET_ANALOG);
     return input ? read(input, 0, control) : 0.f;
 }
@@ -319,8 +320,8 @@ void stop_driving(const char* why, bool flash = false) {
     cinematic_stop(flash);
     set_ai(g_drive.car, false);
     if (g_drive.tracker) game<TrackerFn>(RVA_END_ROUTE)(g_drive.tracker);
-    if (*reinterpret_cast<void**>(g_base + RVA_REWIND_RECORDER))
-        game<RewindFn>(RVA_CLEAR_REWIND)(*reinterpret_cast<void**>(g_base + RVA_REWIND), 1, 1);
+    if (*reinterpret_cast<void**>(at(RVA_REWIND_RECORDER)))
+        game<RewindFn>(RVA_CLEAR_REWIND)(*reinterpret_cast<void**>(at(RVA_REWIND)), 1, 1);
     g_drive   = {};
     g_driving = false;
     logf("autodrive off (%s)", why);
@@ -852,7 +853,7 @@ bool hook_drive() {
     if (HANDLE t = CreateThread(nullptr, 0, find_nitro_system, nullptr, 0, nullptr)) CloseHandle(t);
     bool all = true;
     for (H& h : hooks) {
-        FH2Hook* k = g_api->hook_function(g_mod, h.name, g_base + h.rva, h.detour, h.original);
+        FH2Hook* k = g_api->hook_function(g_mod, h.name, at(h.rva), h.detour, h.original);
         if (k) g_api->enable_hooks(g_mod, k);
         else all = false;
     }

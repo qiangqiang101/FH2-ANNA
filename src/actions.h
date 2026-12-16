@@ -1,10 +1,11 @@
-// Routes: the game's own, to the nearest race, bucket list, festival, barn find, bonus board.
+// Routes: the game's own, to the nearest race, bucket list, festival, barn find, bonus board; a garage in Fast & Furious
+// (which has no festivals).
 #pragma once
 #include "common.h"
 
 namespace fh2anna {
 
-enum class Route { Race, BucketList, Festival, BarnFind, BonusBoard };
+enum class Route { Race, BucketList, Festival, BarnFind, BonusBoard, Garage };
 
 // The game's CareerNavigationModule.
 bool hook_routes();

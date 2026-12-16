@@ -166,6 +166,10 @@ void edit(void** out) {
         static const char marker[] = "<!--FH2ANNA_OFF-->";   // greyed-out entries' triggers go here
         if (const std::size_t at = text.find(marker); at != std::string::npos) text.replace(at, sizeof marker - 1, disabled_triggers());
         hint_texts(text);
+        // Fast & Furious's HUD is blue where FH2's is yellow (Global_Colors.xaml's A_Color_HUD_AlternateText and the rest:
+        // #FFFFFF4B there, #FF2DB2FF here): the minimap's ring, the label and the highlighted entry take its blue.
+        if (g_ff)
+            for (std::size_t at = 0; (at = text.find("#FFF4F444", at)) != std::string::npos; at += 9) text.replace(at, 9, "#FF2DB2FF");
         // The greyed-out entries' labels are in the game's language: UTF-8, which the loader reads
         // as such only after a BOM (as Extra Options writes its pages); without one, a byte a character.
         text.insert(0, kBom, 3);
@@ -184,7 +188,7 @@ void** d_get_resource(void* reader, void** out) {
     void** r        = o_get_resource(reader, out);
     // The loader's call, or Extra Options' (from its own DLL): nothing else outside the game calls it.
     const bool in_game = from >= reinterpret_cast<uintptr_t>(g_base) && from < g_image_end;
-    if (r == out && out && *out && (!in_game || from == reinterpret_cast<uintptr_t>(g_base) + RVA_PAGE_XAML_RETURN))
+    if (r == out && out && *out && (!in_game || from == reinterpret_cast<uintptr_t>(at(RVA_PAGE_XAML_RETURN))))
         edit(out);
     return r;
 }
@@ -396,13 +400,13 @@ bool hook_anna_xaml() {
         {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D},   // object init
         {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0x05, 0xB3, 0xD0, 0x9F},   // object cleanup
     };
-    const uintptr_t at[] = {RVA_GAME_ALLOCATE, RVA_GAME_FREE, RVA_OBJECT_INIT, RVA_OBJECT_CLEANUP};
+    const uintptr_t sites[] = {RVA_GAME_ALLOCATE, RVA_GAME_FREE, RVA_OBJECT_INIT, RVA_OBJECT_CLEANUP};
     for (int i = 0; i < 4; ++i)
-        if (std::memcmp(g_base + at[i], expect[i], sizeof expect[i])) {
+        if (!code_as_expected(sites[i], expect[i], sizeof expect[i])) {
             logf("the game's XAML code isn't as expected: ANNA keeps FH2's look");
             return false;
         }
-    FH2Hook* h = g_api->hook_function(g_mod, "ANNA: the control's XAML", g_base + RVA_GET_RESOURCE,
+    FH2Hook* h = g_api->hook_function(g_mod, "ANNA: the control's XAML", at(RVA_GET_RESOURCE),
                                       reinterpret_cast<void*>(&d_get_resource), reinterpret_cast<void**>(&o_get_resource));
     return h && g_api->enable_hooks(g_mod, h);
 }

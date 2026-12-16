@@ -47,7 +47,12 @@ constexpr uintptr_t RVA_RELATIVE_SLOT4 = 0x3979A0;   // the relative cameras' vt
 constexpr uintptr_t RVA_FLASH          = 0xFDDAE0;   // (view, 3, 0.6f)
 constexpr int kGroupRelative = 13;
 constexpr unsigned char kShotA = 17, kShotB = 19;
-constexpr size_t kShot = 0x4D0;
+// A shot: 0x4D0 bytes in FH2, 0x4F0 in Fast & Furious (its label, type and animation where FH2's are).
+size_t shot_size() { return ff<size_t>(0x4D0, 0x4F0); }
+// The relative cameras' shot playing (+0x740) and the one shown (+0x748, a double): 0x20 further on in Fast & Furious,
+// as the rest of theirs from +0x738 (0x392FC0's wrapped camera, +0x758 there).
+uintptr_t relative_active() { return ff<uintptr_t>(0x740, 0x760); }
+uintptr_t relative_selection() { return ff<uintptr_t>(0x748, 0x768); }
 
 using GroupFn  = int* (*)(void* list);
 using SetFn    = void (*)(void* director, int group);
@@ -66,16 +71,16 @@ uintptr_t method(void* obj, unsigned slot) {
     void* vt;
     uintptr_t fn;
     if (!get(obj, &vt) || !get(static_cast<uint8_t*>(vt) + slot, &fn)) return 0;
-    return fn > reinterpret_cast<uintptr_t>(g_base) + 0x1000 && fn < reinterpret_cast<uintptr_t>(g_base) + 0x1DCC000 ? fn : 0;
+    return fn > reinterpret_cast<uintptr_t>(g_base) + 0x1000 && fn < reinterpret_cast<uintptr_t>(g_base) + code_end() ? fn : 0;
 }
 bool has_vtable(void* obj, uintptr_t rva) {
     void* vt;
-    return get(obj, &vt) && vt == g_base + rva;
+    return get(obj, &vt) && vt && vt == at(rva);
 }
 
 void* primary_view() {
     void *mgr, *sim, *m, *views, *view;
-    if (!get(g_base + RVA_PLAYER_MANAGER, &mgr) || !ptr(mgr, 0x48, &sim) || !ptr(sim, 0x98, &m) || !ptr(m, 0x2D0, &views) ||
+    if (!get(at(RVA_PLAYER_MANAGER), &mgr) || !ptr(mgr, 0x48, &sim) || !ptr(sim, 0x98, &m) || !ptr(m, 0x2D0, &views) ||
         !get(views, &view))
         return nullptr;
     return view;
@@ -126,16 +131,16 @@ bool shots(void* camera, void** relative, uint8_t** begin, size_t* count) {
     uint8_t* end;
     if (!has_vtable(camera, RVA_DIRECTOR_VT) || !ptr(camera, 0x2F0, relative) || !ptr(*relative, 0x188, &data) ||
         !ptr(data, 8, reinterpret_cast<void**>(begin)) || !ptr(data, 0x10, reinterpret_cast<void**>(&end)) || end <= *begin ||
-        static_cast<size_t>(end - *begin) % kShot || static_cast<size_t>(end - *begin) / kShot > 512)
+        static_cast<size_t>(end - *begin) % shot_size() || static_cast<size_t>(end - *begin) / shot_size() > 512)
         return false;
-    *count = static_cast<size_t>(end - *begin) / kShot;
+    *count = static_cast<size_t>(end - *begin) / shot_size();
     return true;
 }
 
 bool has_shot(uint8_t* entries, size_t count, unsigned char label) {
     for (size_t i = 0; i < count; ++i) {
         unsigned char l;
-        if (!get(entries + i * kShot + 0x20, &l)) return false;
+        if (!get(entries + i * shot_size() + 0x20, &l)) return false;
         if (l == label) return true;
     }
     return false;
@@ -155,7 +160,7 @@ bool owns_camera() {
     double selection;
     return g_saved.camera && director() == g_saved.camera && group_of(g_saved.camera) == kGroupRelative &&
            ptr(g_saved.camera, 0x2F0, &relative) && relative == g_saved.relative &&
-           get(static_cast<uint8_t*>(relative) + 0x748, &selection) && selection == g_saved.selection;
+           get(static_cast<uint8_t*>(relative) + relative_selection(), &selection) && selection == g_saved.selection;
 }
 
 bool shot_finished(void* relative, uint8_t* entry, size_t selection) {
@@ -165,7 +170,7 @@ bool shot_finished(void* relative, uint8_t* entry, size_t selection) {
     unsigned type, active;
     float elapsed, first, last;
     if (!has_vtable(relative, RVA_RELATIVE_VT) || !has_vtable(player, RVA_ANIM_PLAYER_VT) || !get(entry + 0x24, &type) || type != 0 ||
-        !get(static_cast<uint8_t*>(relative) + 0x740, &active) || active != selection || !ptr(player, 0x188, &config) ||
+        !get(static_cast<uint8_t*>(relative) + relative_active(), &active) || active != selection || !ptr(player, 0x188, &config) ||
         config != entry + 0x80 || !ptr(player, 0x190, reinterpret_cast<void**>(&keys)) || !ptr(player, 0x198, reinterpret_cast<void**>(&end)) ||
         end <= keys || static_cast<size_t>(end - keys) % 64 || static_cast<size_t>(end - keys) / 64 > 4096 || !get(keys, &first) ||
         !get(end - 64, &last) || !get(player + 0x288, &elapsed) || !(first >= 0 && last > first && last <= 600) ||
@@ -182,7 +187,7 @@ bool slow_spin() {
     double previous_selection;
     const int previous = group_of(camera);
     if ((previous != 0 && previous != 1) || !shots(camera, &relative, &entries, &count) ||
-        !get(static_cast<uint8_t*>(relative) + 0x748, &previous_selection) ||
+        !get(static_cast<uint8_t*>(relative) + relative_selection(), &previous_selection) ||
         !(previous_selection >= 0 && previous_selection < static_cast<double>(count)) ||
         !ptr(camera, 0x188, reinterpret_cast<void**>(&groups)) || !ptr(camera, 0x190, reinterpret_cast<void**>(&groups_end)) ||
         groups_end <= groups || static_cast<size_t>(groups_end - groups) % 64 || static_cast<size_t>(groups_end - groups) / 64 < 19 ||
@@ -194,12 +199,12 @@ bool slow_spin() {
     game<ShotFn>(RVA_REPLAY_SHOT)(camera, kShotA);
     double selection;
     unsigned char label = 0;
-    const bool selected = get(static_cast<uint8_t*>(relative) + 0x748, &selection) && selection >= 0 &&
-                          selection < static_cast<double>(count) && get(entries + static_cast<size_t>(selection) * kShot + 0x20, &label) &&
+    const bool selected = get(static_cast<uint8_t*>(relative) + relative_selection(), &selection) && selection >= 0 &&
+                          selection < static_cast<double>(count) && get(entries + static_cast<size_t>(selection) * shot_size() + 0x20, &label) &&
                           label == kShotA && group_of(camera) == kGroupRelative;
     if (!selected) {
         set_group(camera, previous);
-        *reinterpret_cast<double*>(static_cast<uint8_t*>(relative) + 0x748) = previous_selection;
+        *reinterpret_cast<double*>(static_cast<uint8_t*>(relative) + relative_selection()) = previous_selection;
         g_saved = {};
         return false;
     }
@@ -218,7 +223,7 @@ void cycle() {
         g_saved.cycling = false;
         return;
     }
-    uint8_t* entry = entries + static_cast<size_t>(g_saved.selection) * kShot;
+    uint8_t* entry = entries + static_cast<size_t>(g_saved.selection) * shot_size();
     unsigned char label;
     if (!get(entry + 0x20, &label) || label != g_saved.label) {
         g_saved.cycling = false;
@@ -228,15 +233,15 @@ void cycle() {
     const unsigned char next = g_saved.label == kShotA ? kShotB : kShotA;
     void* active;
     if (!has_shot(entries, count, next) || !ptr(g_saved.camera, 0x208, &active) || active != relative ||
-        method(relative, 0x20) != reinterpret_cast<uintptr_t>(g_base + RVA_RELATIVE_SLOT4)) {
+        method(relative, 0x20) != reinterpret_cast<uintptr_t>(at(RVA_RELATIVE_SLOT4))) {
         g_saved.cycling = false;
         logf("autodrive: no next cinematic shot; this one stays");
         return;
     }
     game<ShotFn>(RVA_REPLAY_SHOT)(g_saved.camera, next);
     double selection;
-    if (!get(static_cast<uint8_t*>(relative) + 0x748, &selection) || !(selection >= 0 && selection < static_cast<double>(count)) ||
-        !get(entries + static_cast<size_t>(selection) * kShot + 0x20, &label) || label != next || group_of(g_saved.camera) != kGroupRelative) {
+    if (!get(static_cast<uint8_t*>(relative) + relative_selection(), &selection) || !(selection >= 0 && selection < static_cast<double>(count)) ||
+        !get(entries + static_cast<size_t>(selection) * shot_size() + 0x20, &label) || label != next || group_of(g_saved.camera) != kGroupRelative) {
         g_saved.cycling = false;
         logf("autodrive: the next cinematic shot didn't take; this one stays");
         return;
@@ -248,7 +253,7 @@ void cycle() {
 bool restore() {
     bool restored = false;
     if (owns_camera() && set_group(g_saved.camera, g_saved.previous_group)) {
-        *reinterpret_cast<double*>(static_cast<uint8_t*>(g_saved.relative) + 0x748) = g_saved.previous_selection;
+        *reinterpret_cast<double*>(static_cast<uint8_t*>(g_saved.relative) + relative_selection()) = g_saved.previous_selection;
         restored = true;
     }
     g_saved = {};
@@ -324,7 +329,7 @@ void set_button(int i) {
 } // namespace
 
 void cinematic_settings() {
-    g_cinematic_ini   = std::wstring(g_api->azimuth_dir) + L"\\fh2-mods\\FH2ANNA.ini";
+    g_cinematic_ini   = ini_path();
     wchar_t value[32] = {};
     GetPrivateProfileStringW(L"Autodrive", L"Cinematic", L"", value, 32, g_cinematic_ini.c_str());
     std::string v;
@@ -378,8 +383,8 @@ int cinematic_button_index() {
 
 bool hook_cinematic() {
     // The relative cameras' FOV, in their vtable's slot (as long as it's still the game's own).
-    auto** slot = reinterpret_cast<void**>(g_base + RVA_RELATIVE_VT + 0x70);
-    FH2Hook* fov = *slot == g_base + RVA_RELATIVE_FOV
+    auto** slot = reinterpret_cast<void**>(at(RVA_RELATIVE_VT) + 0x70);
+    FH2Hook* fov = *slot == at(RVA_RELATIVE_FOV)
                        ? g_api->hook_pointer(g_mod, "ANNA: the replay cameras' FOV (cinematic)", slot, reinterpret_cast<void*>(&d_relative_fov),
                                              reinterpret_cast<void**>(&o_relative_fov))
                        : nullptr;

@@ -94,6 +94,7 @@ const Text kTexts[] = {
 {"Set Route To Nearest", {"Traçar rota até o mais próximo", "Route zum nächsten Ziel", "Itinéraire vers le plus proche", "Ruta al más cercano", "Ruta al más cercano", "Percorso verso il più vicino", "最寄りへのルートを設定", "가장 가까운 곳으로 경로 설정", "設定前往最近的路線", "Trasa k nejbližšímu", "Útvonal a legközelebbihez", "Trasa do najbliższego", "Маршрут до ближайшего", "Route naar dichtstbijzijnde"}},
 {"Race", {"Corrida", "Rennen", "Course", "Carrera", "Carrera", "Gara", "レース", "레이스", "比賽", "Závod", "Verseny", "Wyścig", "Гонка", "Race"}},
 {"Bucket List", {"Lista de Experiências", "Fahrspaßliste", "Défi collector", "Experiencias vitales", "Lista de Deseos", "Sfida imperdibile", "バケットリスト", "버킷 리스트", "極限任務", "Seznam výzev", "Bakancslista", "Lista życzeń", "Список гонщика", "Groepslijst"}},
+{"Garage", {"Garagem", "Garage", "Garage", "Garaje", "Garaje", "Garage", "ガレージ", "차고", "車庫", "Garáž", "Garázs", "Garaż", "Гараж", "Garage"}},
 {"Festival", {"Festival", "Festival", "Festival", "Festival", "Festival", "Festival", "フェスティバル", "페스티벌", "嘉年華", "Festival", "Fesztivál", "Festiwal", "Фестиваль", "Festival"}},
 {"Barn Find", {"Carro em Celeiro", "Scheunenfund", "Trésor de grange", "Coche abandonado", "Hallazgo en granero", "Gioiello dimenticato", "掘り出し物", "숨겨진 클래식 자동차", "車房寶物", "Nález ve stodole", "Csűrlelet", "Zapomniany wóz", "Раритет", "Schuurvondst"}},
 {"Bonus Board", {"Placa de Bônus", "Bonustafel", "Panneau bonus", "Cartel de bonificación", "Cartel de bonus", "Insegna bonus", "ボーナス ボード", "보너스 표지판", "獎勵看板", "Bonusová tabule", "Bónusztábla", "Tablica premiowa", "Призовой стенд", "Bonusbord"}},
@@ -181,7 +182,7 @@ std::atomic<int> g_saved{-2};   // the language last seen (an index, -1 English)
 // The game's text language: an index into kCodes, -1 English, -2 not known yet.
 int game_language() {
     __try {
-        auto* manager = *reinterpret_cast<uint8_t**>(g_base + RVA_STRINGS);
+        auto* manager = *reinterpret_cast<uint8_t**>(at(RVA_STRINGS));
         if (!manager || !readable(manager + 0x30, 32)) return -2;
         const uint8_t* name = manager + 0x30;
         std::size_t count, capacity;

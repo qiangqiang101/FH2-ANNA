@@ -1,6 +1,7 @@
 // Shared by FH2ANNA's source files.
 #pragma once
 #include "fh2mod.h"
+#include "game.h"
 
 #include <windows.h>
 
@@ -13,7 +14,8 @@ extern const FH2ModApi* g_api;
 extern FH2Mod* g_mod;
 extern uint8_t* g_base;
 
-template <class F> F game(uintptr_t rva) { return reinterpret_cast<F>(g_base + rva); }
+// The game's function at FH2's `rva`, in the running game (game.h's at()); null if Fast & Furious's isn't known.
+template <class F> F game(uintptr_t fh2) { return reinterpret_cast<F>(at(fh2)); }
 
 void logf(const char* fmt, ...);
 
