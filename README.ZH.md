@@ -61,7 +61,7 @@ FH2 ANNA 只读取手柄。键盘按键由 FH2 Mouse & Keyboard 提供：它替�
 ## 安装
 
 1. 从 [Releases](../../releases) 下载最新的 `FH2ANNA-<版本>.zip`。
-2. 解压到 Azimuth 文件夹，也就是 `azimuth.exe` 所在的文件夹。解压后 `DWrite.dll` 应该在 `azimuth.exe` 旁边，`FH2ANNA.dll` 应该在 `fh2-mods` 文件夹里。
+2. 解压到 Azimuth 文件夹，也就是 `azimuth.exe` 所在的文件夹。解压后 `DWrite.dll` 应该在 `azimuth.exe` 旁边，`FH2ANNA.dll` 应该在 `fh2-mods` 文件夹（Forza Horizon 2）和 `fh2ff-mods` 文件夹（Forza Horizon 2 Presents Fast & Furious）里。只玩其中一个游戏的话，另一个文件夹可以删掉。
 
 > [!WARNING]
 > `FH2ANNA.dll` 要放在 **`fh2-mods`** 里，不是 Extra Options 的 `mods` 文件夹。FH2 ANNA 是平台模组，不是 Extra Options 插件：放在 `mods` 里无法正常加载。
