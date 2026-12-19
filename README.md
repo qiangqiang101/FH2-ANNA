@@ -56,7 +56,7 @@ FH2 ANNA reads the controller only. The keyboard keys come from FH2 Mouse & Keyb
 ## Installing
 
 1. Download the latest `FH2ANNA-<version>.zip` from [Releases](../../releases).
-2. Extract it into your Azimuth folder, the one with `azimuth.exe` in it. You should end up with `DWrite.dll` next to `azimuth.exe`, and `FH2ANNA.dll` in the `fh2-mods` folder.
+2. Extract it into your Azimuth folder, the one with `azimuth.exe` in it. You should end up with `DWrite.dll` next to `azimuth.exe`, and `FH2ANNA.dll` in the `fh2-mods` folder (Forza Horizon 2) and the `fh2ff-mods` folder (Forza Horizon 2 Presents Fast & Furious). If you only play one of them, the other folder can go.
 
 > [!WARNING]
 > `FH2ANNA.dll` goes in **`fh2-mods`**, not in Extra Options' `mods` folder. FH2 ANNA is a platform mod, not an Extra Options plugin: in `mods` it won't load properly.

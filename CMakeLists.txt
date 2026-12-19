@@ -8,7 +8,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # The platform (fh2mod_platform, DWrite.dll, and fh2mod_api): the submodule, or another checkout of it
-# (-DFH2ANNA_PLATFORM=...). Fast & Furious needs its API 13 (fh2mod.h's game()); with an older one ANNA is FH2's alone.
+# (-DFH2ANNA_PLATFORM=...). Fast & Furious needs its API 14 (fh2mod.h's game()); with an older one ANNA is FH2's alone.
 set(FH2ANNA_PLATFORM "${CMAKE_SOURCE_DIR}/platform" CACHE PATH "The FH2 Mod Platform's source")
 add_subdirectory(${FH2ANNA_PLATFORM} platform)
 
