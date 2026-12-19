@@ -1,6 +1,7 @@
 // Routes: the game's own CareerNavigationModule, the module ANNA's voice commands used on the
 // Xbox (stateflow anna_flow.xml: ModuleMethodCall module_id="CareerNavigationModule"
-// method="SetDestinationToNearest..."). Its instance is caught as it's made (0x462930).
+// method="SetDestinationToNearest..."). Its instance is caught as it's made (0x462930), or found
+// in memory if that was before ANNA's hook (routes_tick).
 #include "actions.h"
 
 #include <algorithm>
@@ -36,6 +37,69 @@ void* d_nav_dtor(void* self) {
     void* expected = self;
     g_nav.compare_exchange_strong(expected, nullptr);
     return o_nav_dtor(self);
+}
+
+// When the module was made before ANNA's hook went in (the game makes it as it starts, while the
+// mods' hooks are still going in: with many mods, ANNA's can come after it), it's found in memory
+// instead: a live one has the two vtables its constructor writes, at +0 and +8. They're read from
+// that code (lea rax, [rip+x]; ... mov [rdi], rax / mov [rdi+8], rax), the same in both games. A
+// thread looks, so the game doesn't wait; again a while later if none is found yet.
+constexpr DWORD kNavLookAgainMs = 30000;
+std::atomic<bool> g_nav_looking{false};
+DWORD g_nav_looked_at = 0;   // the HUD's thread
+bool g_nav_looked     = false;
+uintptr_t g_nav_vt[2] = {};
+
+bool nav_vtables() {
+    if (g_nav_vt[0]) return true;
+    const uint8_t* c = at(RVA_NAV_CTOR);
+    if (!c || !readable(c, 0x60)) return false;
+    uintptr_t vt[2] = {};
+    for (int i = 0; i + 14 <= 0x60; ++i) {
+        if (c[i] != 0x48 || c[i + 1] != 0x8D || c[i + 2] != 0x05) continue;   // lea rax, [rip+disp32]
+        const uintptr_t target = reinterpret_cast<uintptr_t>(c + i + 7) + *reinterpret_cast<const int32_t*>(c + i + 3);
+        for (int j = i + 7; j <= i + 12; ++j) {   // its store, within a couple of instructions
+            if (!vt[0] && c[j] == 0x48 && c[j + 1] == 0x89 && c[j + 2] == 0x07) vt[0] = target;                         // mov [rdi], rax
+            if (!vt[1] && c[j] == 0x48 && c[j + 1] == 0x89 && c[j + 2] == 0x47 && c[j + 3] == 0x08) vt[1] = target;     // mov [rdi+8], rax
+        }
+    }
+    if (!vt[0] || !vt[1]) return false;
+    g_nav_vt[0] = vt[0], g_nav_vt[1] = vt[1];
+    return true;
+}
+
+// The first object in [p, p + n) with both vtables, or null; null too if the memory goes meanwhile.
+void* nav_in(const uint8_t* p, std::size_t n) {
+    __try {
+        const uintptr_t a = g_nav_vt[0], b = g_nav_vt[1];
+        const auto* q     = reinterpret_cast<const uintptr_t*>(p);
+        for (std::size_t i = 0; i + 1 < n / sizeof(uintptr_t); ++i)
+            if (q[i] == a && q[i + 1] == b) return const_cast<uintptr_t*>(q + i);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return nullptr;
+}
+
+DWORD WINAPI look_for_nav(void*) {
+    void* found = nullptr;
+    int regions = 0;
+    ULONG_PTR stack_lo = 0, stack_hi = 0;   // this thread's own stack, where the two values could sit side by side
+    GetCurrentThreadStackLimits(&stack_lo, &stack_hi);
+    MEMORY_BASIC_INFORMATION mbi{};
+    for (auto* p = static_cast<uint8_t*>(nullptr); VirtualQuery(p, &mbi, sizeof mbi) == sizeof mbi && !found;
+         p = static_cast<uint8_t*>(mbi.BaseAddress) + mbi.RegionSize) {
+        // the game's heap: committed private read-write memory, not the exe's image or files' views
+        if (mbi.State != MEM_COMMIT || mbi.Type != MEM_PRIVATE || mbi.Protect != PAGE_READWRITE) continue;
+        const auto base = reinterpret_cast<ULONG_PTR>(mbi.BaseAddress);
+        if (base < stack_hi && base + mbi.RegionSize > stack_lo) continue;
+        ++regions;
+        found = nav_in(static_cast<const uint8_t*>(mbi.BaseAddress), mbi.RegionSize);
+    }
+    void* expected = nullptr;
+    if (found && g_nav.compare_exchange_strong(expected, found)) logf("the navigation module: found in memory (made before ANNA's hook)");
+    else if (!found) logf("the navigation module: not in memory yet (%d regions looked at)", regions);
+    g_nav_looking = false;
+    return 0;
 }
 
 uintptr_t route_rva(Route r) {
@@ -188,6 +252,21 @@ bool hook_routes() {
 }
 
 bool routes_available() { return g_nav.load() != nullptr; }
+
+void routes_tick() {
+    if (g_nav.load() || g_nav_looking.load() || !o_nav_ctor) return;   // there, being looked for, or no hook
+    if (g_nav_looked && GetTickCount() - g_nav_looked_at < kNavLookAgainMs) return;
+    if (!nav_vtables()) {
+        static bool told = false;
+        if (!told) told = true, logf("the navigation module's vtables aren't where expected: it can't be looked for");
+        return;
+    }
+    g_nav_looked    = true;
+    g_nav_looked_at = GetTickCount();
+    g_nav_looking   = true;
+    if (HANDLE t = CreateThread(nullptr, 0, &look_for_nav, nullptr, 0, nullptr)) CloseHandle(t);
+    else g_nav_looking = false;
+}
 
 bool set_route(Route r) {
     void* nav = g_nav.load();

@@ -1079,6 +1079,7 @@ void tick(uint8_t* status) {
     static bool was_driving = false;   // autodrive's start: its prompts from then
     if (autodriving() && !was_driving) g_driving_since = GetTickCount();
     was_driving = autodriving();
+    routes_tick();
     nearest_search_tick(status);
     voice_tick(status);
     // The update only sets the mode when it differs from the Options/Map setting (2 on PC), so the
