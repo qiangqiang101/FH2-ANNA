@@ -140,18 +140,28 @@ void edit(void** out) {
     const char* bytes = nullptr;
     int length        = 0;
     if (!resource_text(*out, &bytes, &length)) return;
+    // The HUD page first: the platform's HUD layer puts mods' text in it ("FH2Mod_" names), so with
+    // a mod's text in another language it's one that needs the BOM too, and it gets both.
+    if (has(bytes, std::min(length, 2048), "x:Class=\"ForzaUI.A_Hud\"")) {   // the HUD page: its letterbox
+        const bool bom = platform_page_needs_bom(bytes, length);
+        std::string text(bytes, static_cast<std::size_t>(length));
+        static std::atomic<bool> logged{false};
+        const bool boxed = letterbox(text);
+        if (!boxed) {
+            logf("the HUD page's XAML isn't as expected: the cinematic camera keeps the HUD");
+            if (!bom) return;
+            text.assign(bytes, static_cast<std::size_t>(length));   // its BOM, at least
+        }
+        if (bom) text.insert(0, kBom, 3);
+        if (replace_resource(out, text) && boxed && !logged.exchange(true))
+            logf("the HUD page has the cinematic camera's letterbox%s", bom ? " (and its BOM, for mods' UTF-8 text)" : "");
+        return;
+    }
     if (platform_page_needs_bom(bytes, length)) {
         static std::atomic<bool> logged{false};
         std::string text(kBom, 3);
         text.append(bytes, static_cast<std::size_t>(length));
         if (replace_resource(out, text) && !logged.exchange(true)) logf("a Mods page with UTF-8 text: given its BOM, so it shows as written");
-        return;
-    }
-    if (has(bytes, std::min(length, 2048), "x:Class=\"ForzaUI.A_Hud\"")) {   // the HUD page: its letterbox
-        std::string text(bytes, static_cast<std::size_t>(length));
-        static std::atomic<bool> logged{false};
-        if (!letterbox(text)) logf("the HUD page's XAML isn't as expected: the cinematic camera keeps the HUD");
-        else if (replace_resource(out, text) && !logged.exchange(true)) logf("the HUD page has the cinematic camera's letterbox");
         return;
     }
     if (!has(bytes, std::min(length, 2048), "x:Class=\"ForzaUI.HUDAnnaControl\"")) return;
